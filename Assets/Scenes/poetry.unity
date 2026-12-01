@@ -351,7 +351,7 @@ MonoBehaviour:
       startOffsetBeats: 0
       endOffsetBeats: 0
     - stemNumber: 9
-      startOffsetBeats: 4
+      startOffsetBeats: 0
       endOffsetBeats: 0
     - stemNumber: 11
       startOffsetBeats: -4
@@ -590,7 +590,7 @@ MonoBehaviour:
     stemImageOverrides: []
     washColor: {r: 0, g: 0, b: 0, a: 0}
   - title: "\uFF08\u9593\u594F\u3000\u30B5\u30F3\u30D7\u30EA\u30F3\u30B0\uFF09"
-    lyricImage: {fileID: 2800000, guid: 9a9171659d3eaad49b7c3367af68b12f, type: 3}
+    lyricImage: {fileID: 0}
     lyric: 
     startBar: 82
     lengthBars: 8
@@ -674,7 +674,7 @@ MonoBehaviour:
     lyric: 
     startBar: 112
     lengthBars: 3
-    startBeatOffset: 0
+    startBeatOffset: 3
     endBeatOffset: 0
     stemWindows: []
     stemImageOverrides: []
@@ -712,8 +712,11 @@ MonoBehaviour:
   midiOffsetSec: 0
   midiRowWaveformAlpha: 0.2
   paperColor: {r: 0.98, g: 0.97, b: 0.95, a: 1}
+  screenFit: 0
+  outsideColor: {r: 0.17, g: 0.15, b: 0.14, a: 1}
   inkColor: {r: 0.12, g: 0.12, b: 0.13, a: 1}
   mutedColor: {r: 0.8, g: 0.8, b: 0.8, a: 1}
+  mutedLabelColor: {r: 0.95, g: 0.66, b: 0.42, a: 1}
   playheadColor: {r: 0.85, g: 0.35, b: 0.35, a: 0.7}
   editColor: {r: 0.2, g: 0.45, b: 0.85, a: 1}
   labelFont: {fileID: 0}
@@ -754,6 +757,11 @@ MonoBehaviour:
   stickTopScale: 1
   stickTravel: 10.2
   stickFollow: 12.7
+  stickDemo: 1
+  stickDemoTurnSec: 2.4
+  stickDemoAmount: 0.9
+  stickDemoClockwise: 1
+  stickDemoResumeSec: 2
   needleImage: {fileID: 2800000, guid: ab7c97d5d7cc624419f6c641e6e5c8c4, type: 3}
   needlePivot: {x: 1557, y: 330}
   needleRootInImage: {x: 0.5, y: 0.05}
@@ -779,6 +787,137 @@ MonoBehaviour:
   buttonPressedColor: {r: 0.25, g: 0.85, b: 0.35, a: 1}
   showPageNumber: 1
   lyricStemName: "\u30E1\u30ED\u30C7\u30A3"
+  masterVolume: 1
+  idleVolumeSec: 20
+  idleVolume: 0.25
+  idleVolumeOnlyFirstPage: 1
+  idleVolumeFadeSec: 4
+  idleVolumeRecoverSec: 0.4
+  melodyStemName: "\u30E1\u30ED\u30C7\u30A3"
+  melodyVolumeAlone: 0.7
+  melodyVolumeWithOthers: 1
+  othersVolume: 0.8
+  melodyVolumeFadeSec: 0.8
+  sparkleEnabled: 1
+  sparkleStemName: Top Line
+  sparkleTexture: {fileID: 2800000, guid: 2f2f2e24097c24583a6ab66115b943ca, type: 3}
+  sparkleImageMode: 3
+  sparkleColor: {r: 1, g: 0.63211197, b: 0.3215686, a: 1}
+  sparkleColorJitter: 0.754
+  sparkleSpawn: 0
+  sparkleArea:
+    serializedVersion: 2
+    x: 120
+    y: 60
+    width: 1502
+    height: 420
+  sparkleCount: 21
+  sparkleSize: {x: 18, y: 186.7}
+  sparkleLife: {x: 0.5, y: 1.73}
+  sparkleDrift: 40
+  sparkleSensitivity: 0.943
+  sparkleMinInterval: 0.07
+  sparkleOffsetSec: 0
+  sparkleWhileRewind: 0
+  chordColors: []
+  chordColorChangeSec: 0.6
+  chordSets:
+  - name: "\u57FA\u672C\u306E\u9032\u884C"
+    lengthBars: 8
+    chords:
+    - bar: 1
+      beat: 1
+      color: {r: 0.55, g: 0.7, b: 0.9, a: 1}
+      memo: 
+    - bar: 2
+      beat: 1
+      color: {r: 0.54901963, g: 0.83166814, b: 0.9019608, a: 1}
+      memo: 
+    - bar: 3
+      beat: 1
+      color: {r: 0.54901963, g: 0.6111902, b: 0.9019608, a: 1}
+      memo: 
+    - bar: 4
+      beat: 1
+      color: {r: 0.4970185, g: 0.5779419, b: 0.6886792, a: 1}
+      memo: 
+    - bar: 5
+      beat: 1
+      color: {r: 0.61641014, g: 0.53266287, b: 0.6603774, a: 1}
+      memo: 
+    - bar: 6
+      beat: 1
+      color: {r: 0.735849, g: 0.60742253, b: 0.71444464, a: 1}
+      memo: 
+    - bar: 7
+      beat: 1
+      color: {r: 0.990566, g: 0.7564022, b: 0.5093005, a: 1}
+      memo: 
+    - bar: 8
+      beat: 1
+      color: {r: 1, g: 0.88657135, b: 0.6179246, a: 1}
+      memo: 
+    places:
+    - startBar: 13
+      totalBars: 8
+      memo: "\u5143\u306E\u5834\u6240"
+    - startBar: 21
+      totalBars: 8
+      memo: 
+    - startBar: 29
+      totalBars: 8
+      memo: 
+    - startBar: 37
+      totalBars: 8
+      memo: 
+    - startBar: 45
+      totalBars: 8
+      memo: 
+    - startBar: 54
+      totalBars: 8
+      memo: 
+    - startBar: 62
+      totalBars: 4
+      memo: 
+    - startBar: 61
+      totalBars: 8
+      memo: 
+    - startBar: 74
+      totalBars: 8
+      memo: 
+    - startBar: 82
+      totalBars: 8
+      memo: 
+    - startBar: 90
+      totalBars: 8
+      memo: 
+    - startBar: 98
+      totalBars: 8
+      memo: 
+    - startBar: 106
+      totalBars: 8
+      memo: 
+    - startBar: 106
+      totalBars: 8
+      memo: 
+    - startBar: 115
+      totalBars: 8
+      memo: 
+    - startBar: 123
+      totalBars: 8
+      memo: 
+    - startBar: 131
+      totalBars: 8
+      memo: 
+    - startBar: 2
+      totalBars: 8
+      memo: 
+    - startBar: 2
+      totalBars: 8
+      memo: 
+  chordSetFromElement: 0
+  chordSetToElement: 8
+  chordSetForPages: 0
   washEnabled: 1
   washStemName: Harmony
   washPatterns:
@@ -798,6 +937,20 @@ MonoBehaviour:
   exportWidth: 4096
   exportHeight: 512
   exportColor: {r: 0, g: 0, b: 0, a: 1}
+  activeLabelBold: 1
+  activeLabelFont: {fileID: 0}
+  mutedLabelBold: 0
+  labelX: 130
+  cursorX: 76.8
+  cursorImage: {fileID: 2800000, guid: 625fc445230bf4dbca36e4b2f00c97f5, type: 3}
+  cursorScale: 1.97
+  cursorSize: {x: 0, y: 0}
+  cursorOffset: {x: -35, y: 0}
+  cursorTint: {r: 1, g: 1, b: 1, a: 1}
+  cursorBob: 4
+  screenshotScale: 2
+  screenshotHideDebug: 1
+  rowTextureScale: 1
   debugStartPage: 0
   debugLoopPage: 1
   showDebugPanel: 0

@@ -27,6 +27,8 @@ using UnityEngine.UI;
 //   Tab / Start       : 設定モードの切り替え
 //   F1                : デバッグ用のページ一覧（押したページから再生）
 //   F2                : 確認用の文字（音の時計・ページ番号・速さなど）の表示切り替え
+//   P                 : 画面を高画質で保存（プロジェクトの Screenshots フォルダ）
+//   K                 : 今の位置に、和音の色の切り替えを足す（色はインスペクターの Chord Colors で決める）
 //   左スティックを回す : 手回しで再生位置を動かす（時計回りで進む、反時計回りで戻る）。手を離すと少しして自動再生に戻る
 //
 // 設定モード（再生中にページの範囲・段ごとの範囲をマウスで調整する）
@@ -58,6 +60,44 @@ public class PoemStem
     [Tooltip("そのページにノートがないとき、この段を隠す（ハモリ用）")]
     public bool hideWhenNoNotes;
     public bool mute;
+}
+
+[Serializable]
+public class ChordColor
+{
+    [Tooltip("色が変わる小節（1から数える）")]
+    public int bar = 1;
+    [Tooltip("その小節の何拍目から（1が1拍目。2.5なら2拍目の裏）")]
+    public float beat = 1f;
+    [Tooltip("ここから次の切り替わりまでの色")]
+    public Color color = new Color(0.55f, 0.70f, 0.90f, 1f);
+    [Tooltip("メモ（コード名など。動きには関係ない）")]
+    public string memo;
+}
+
+// 何度も出てくるコード進行を「セット」としてまとめておき、置きたい小節に並べる
+[Serializable]
+public class ChordSet
+{
+    [Tooltip("セットの名前（メモ。動きには関係ない）")]
+    public string name = "基本の進行";
+    [Tooltip("セット1回分の長さ（小節）")]
+    public int lengthBars = 8;
+    [Tooltip("セットの中の和音。Bar はセットの中での小節（1から。1がセットの頭）")]
+    public List<ChordColor> chords = new List<ChordColor>();
+    [Tooltip("このセットを置く場所。開始小節から、何小節分ぶん繰り返して並べるか")]
+    public List<ChordSetPlace> places = new List<ChordSetPlace>();
+}
+
+[Serializable]
+public class ChordSetPlace
+{
+    [Tooltip("セットの頭を置く小節（曲の中の小節。1から）")]
+    public int startBar = 1;
+    [Tooltip("何小節分ぶん並べるか。セットの長さより長ければ繰り返し、短ければ途中で切る（0ならセット1回分）\n例：セットが8小節で 24 なら3回、1 なら頭の1小節だけ")]
+    public int totalBars = 0;
+    [Tooltip("メモ（Aメロ、サビ など。動きには関係ない）")]
+    public string memo;
 }
 
 [Serializable]
@@ -99,6 +139,9 @@ public class PoemPagePlayer : MonoBehaviour
     public enum ButtonLayout { Xbox, Nintendo }
     public enum CrankMode { テンポ, 位置 }
     public enum AfterRelease { 巻き戻し, その場から自動再生 }
+    public enum ScreenFit { 全体を入れる, 画面を埋める, 引き伸ばす }
+    public enum SparkleSpawn { 指定の範囲, 段の上 }
+    public enum SparkleImageMode { 自動, 透過PNGのまま, 黒いところを粒にする, 白いところを粒にする }
 
     [Header("段（音源・MIDI）")]
     public List<PoemStem> stems = new List<PoemStem>
@@ -143,8 +186,15 @@ public class PoemPagePlayer : MonoBehaviour
 
     [Header("見た目")]
     public Color paperColor = new Color(0.98f, 0.97f, 0.95f);
+    [Tooltip("画面の比率が16:9でないとき（Macの16:10など）の合わせ方\n全体を入れる：画面を切らずに全部見せる。余った上下（左右）は外側の色になる\n画面を埋める：画面いっぱいに広げる。はみ出した左右（上下）は切れる\n引き伸ばす：前と同じ。画像が縦横に伸びて、位置がずれることがある")]
+    public ScreenFit screenFit = ScreenFit.全体を入れる;
+    [Tooltip("「全体を入れる」で余ったところの色")]
+    public Color outsideColor = new Color(0.17f, 0.15f, 0.14f);
     public Color inkColor = new Color(0.12f, 0.12f, 0.13f);
+    [Tooltip("ミュート中の波形・MIDIの線の色")]
     public Color mutedColor = new Color(0.80f, 0.80f, 0.80f);
+    [Tooltip("ミュート中の段の名前の色（気づいてもらえるように、うすいオレンジ）")]
+    public Color mutedLabelColor = new Color(0.95f, 0.66f, 0.42f, 1f);
     public Color playheadColor = new Color(0.85f, 0.35f, 0.35f, 0.7f);
     [Tooltip("設定モードの範囲の色")]
     public Color editColor = new Color(0.20f, 0.45f, 0.85f, 1f);
@@ -233,6 +283,16 @@ public class PoemPagePlayer : MonoBehaviour
     public float stickTravel = 22f;
     [Tooltip("スティックの絵が入力についてくる速さ")]
     [Range(1f, 40f)] public float stickFollow = 18f;
+    [Tooltip("待機中（最初のページを繰り返している間）、スティックの絵が自動でぐるぐる回って、回す操作だと伝える")]
+    public bool stickDemo = true;
+    [Tooltip("自動で1周するのにかける秒数（大きいほどゆっくり）")]
+    [Range(0.5f, 10f)] public float stickDemoTurnSec = 2.4f;
+    [Tooltip("自動で回すときの倒し具合（1でいっぱいに倒す）")]
+    [Range(0.1f, 1f)] public float stickDemoAmount = 0.9f;
+    [Tooltip("時計回りに回す（オフで反時計回り）")]
+    public bool stickDemoClockwise = true;
+    [Tooltip("スティックから手を離してから、何秒たったら自動の回転に戻るか（待機中のときだけ）")]
+    [Range(0f, 10f)] public float stickDemoResumeSec = 2f;
     [Tooltip("メーターの針だけの画像")]
     public Texture2D needleImage;
     [Tooltip("針の根もと（回転の中心）を置く位置（1920×1080 の画面での位置。左上が0,0）")]
@@ -277,6 +337,75 @@ public class PoemPagePlayer : MonoBehaviour
     [Tooltip("この段をミュートすると、歌詞がぼける（段の名前）")]
     public string lyricStemName = "メロディ";
 
+    [Header("音量")]
+    [Tooltip("全体の音量")]
+    [Range(0f, 1f)] public float masterVolume = 1f;
+    [Tooltip("何も操作されないまま何秒たったら、音量を下げるか（0で使わない）")]
+    public float idleVolumeSec = 20f;
+    [Tooltip("操作がないときに下げた先の音量（全体の音量に対する割合）")]
+    [Range(0f, 1f)] public float idleVolume = 0.4f;
+    [Tooltip("音量を下げるのは、最初のページ（待機中）のときだけにする")]
+    public bool idleVolumeOnlyFirstPage = true;
+    [Tooltip("何秒かけて下げるか")]
+    [Range(0.1f, 20f)] public float idleVolumeFadeSec = 4f;
+    [Tooltip("触られたら、何秒で元の音量に戻すか")]
+    [Range(0.05f, 5f)] public float idleVolumeRecoverSec = 0.4f;
+    [Tooltip("音量を変える段（メロディ）の名前")]
+    public string melodyStemName = "メロディ";
+    [Tooltip("メロディだけが鳴っているときの、メロディの音量")]
+    [Range(0f, 1f)] public float melodyVolumeAlone = 0.7f;
+    [Tooltip("ほかのパートも鳴っているときの、メロディの音量")]
+    [Range(0f, 1f)] public float melodyVolumeWithOthers = 1f;
+    [Tooltip("メロディ以外のパートの音量（メロディをもっと目立たせたいときは下げる）")]
+    [Range(0f, 1f)] public float othersVolume = 1f;
+    [Tooltip("メロディの音量が切り替わるのにかける秒数")]
+    [Range(0.05f, 5f)] public float melodyVolumeFadeSec = 0.8f;
+
+    [Header("キラキラ（指定の段の音に合わせて光の粒が出る）")]
+    public bool sparkleEnabled = true;
+    [Tooltip("音に合わせる段の名前")]
+    public string sparkleStemName = "上物";
+    [Tooltip("粒の画像（白か明るい色の透過PNG）。空なら、4つの光が伸びた星の形を自動で作る")]
+    public Texture2D sparkleTexture;
+    [Tooltip("画像のどこを粒として見せるか\n自動：透明な部分がある画像はそのまま、ない画像は黒いところを粒にする\n透過PNGのまま：画像の色と透明度をそのまま使う\n黒いところを粒にする：白い背景に描いた画像向け\n白いところを粒にする：黒い背景に描いた画像向け")]
+    public SparkleImageMode sparkleImageMode = SparkleImageMode.自動;
+    public Color sparkleColor = new Color(1f, 0.78f, 0.32f, 1f);
+    [Tooltip("色をばらつかせる（0で全部同じ色）")]
+    [Range(0f, 1f)] public float sparkleColorJitter = 0.25f;
+    [Tooltip("粒が出る場所\n指定の範囲：下の Sparkle Area の中のどこか\n段の上：赤い再生線と、その段が交わるあたり")]
+    public SparkleSpawn sparkleSpawn = SparkleSpawn.指定の範囲;
+    [Tooltip("粒が出る範囲（1920×1080 のアートボード上で、左上の x, y と 幅, 高さ）")]
+    public Rect sparkleArea = new Rect(120f, 60f, 1680f, 420f);
+    [Tooltip("強い音のときに一度に出る粒の数（弱い音ほど少なくなる）")]
+    [Range(1, 40)] public int sparkleCount = 8;
+    [Tooltip("粒の大きさ（px）")]
+    public Vector2 sparkleSize = new Vector2(18f, 46f);
+    [Tooltip("粒が消えるまでの秒数")]
+    public Vector2 sparkleLife = new Vector2(0.5f, 1.2f);
+    [Tooltip("粒がふわっと動く速さ（px/秒）")]
+    public float sparkleDrift = 40f;
+    [Tooltip("音の拾いやすさ。大きいほど小さな音でも粒が出る")]
+    [Range(0f, 1f)] public float sparkleSensitivity = 0.6f;
+    [Tooltip("粒が出る間隔の最短（秒）。細かい音が続いても出すぎないように")]
+    [Range(0.02f, 0.5f)] public float sparkleMinInterval = 0.07f;
+    [Tooltip("音と粒のタイミングのずれを直す（秒）。粒が早いときはプラス、遅いときはマイナス")]
+    [Range(-0.3f, 0.3f)] public float sparkleOffsetSec = 0f;
+    [Tooltip("巻き戻し中も粒を出す")]
+    public bool sparkleWhileRewind = false;
+
+    [Header("和音の色（和音が変わる位置で、ハーモニーの色を切り替える）")]
+    [Tooltip("色が変わる位置と色の一覧。小節・拍の順に並べなくてもよい。空なら、ページごとの Wash Color か Paint Color を使う\n再生中に K キーで、今の位置に切り替えを足せる")]
+    public List<ChordColor> chordColors = new List<ChordColor>();
+    [Tooltip("和音が変わったとき、色が移り変わる秒数")]
+    [Range(0.05f, 5f)] public float chordColorChangeSec = 0.6f;
+    [Tooltip("繰り返し使うコード進行のセット。Places に置いた小節に、セットの和音が並ぶ\n上の Chord Colors に入れた和音は「例外」として優先される（同じ小節に手で入れた和音があれば、その小節ではセットの和音は使わない）")]
+    public List<ChordSet> chordSets = new List<ChordSet>();
+    [Tooltip("⋮メニュー「Chord Colors の範囲をセットにする」で、セットに移す範囲（Element の番号）")]
+    public int chordSetFromElement = 8;
+    public int chordSetToElement = 15;
+    [Tooltip("⋮メニュー「ページの頭にセットを並べる」で使うセット（Chord Sets の Element の番号）")]
+    public int chordSetForPages = 0;
+
     [Header("水彩の色（指定の段が鳴っている間だけ、画面に色がにじんで広がる）")]
     public bool washEnabled = true;
     [Tooltip("どの段が鳴っているときに色を付けるか（段の名前）")]
@@ -315,6 +444,38 @@ public class PoemPagePlayer : MonoBehaviour
     public int exportWidth = 4096;
     public int exportHeight = 512;
     public Color exportColor = Color.black;
+
+    [Header("段の名前とカーソル")]
+    [Tooltip("鳴っている（ミュートしていない）段の名前を太字にする")]
+    public bool activeLabelBold = true;
+    [Tooltip("鳴っている段の名前に使うフォント（太字のフォントファイルを入れるとそれを使う。空なら、ふだんのフォントを太字にする）")]
+    public Font activeLabelFont;
+    [Tooltip("ミュート中の段の名前を太字にする")]
+    public bool mutedLabelBold = false;
+    [Tooltip("段の名前の左端の位置（px。前は 100）")]
+    public float labelX = 130f;
+    [Tooltip("カーソル（選んでいる段の印）の左端の位置（px。前は 60）")]
+    public float cursorX = 90f;
+    [Tooltip("カーソルの画像（透過PNG）。空なら ▶ の文字")]
+    public Texture2D cursorImage;
+    [Tooltip("カーソルの大きさ（1 で段の高さの半分くらい。2 で2倍）")]
+    [Range(0.2f, 5f)] public float cursorScale = 1f;
+    [Tooltip("（細かく決めたいとき用）カーソルの画像の大きさ（px）。0,0 なら上の Cursor Scale で決まる")]
+    public Vector2 cursorSize = new Vector2(0f, 0f);
+    [Tooltip("カーソルの画像の位置の微調整（px。右・下がプラス）")]
+    public Vector2 cursorOffset = Vector2.zero;
+    [Tooltip("カーソルの画像に掛ける色（画像の色のまま出すなら白）")]
+    public Color cursorTint = Color.white;
+    [Tooltip("カーソルをゆっくり左右に揺らす幅（px。0で揺らさない）")]
+    public float cursorBob = 4f;
+
+    [Header("高画質の書き出し（P キーで画面を保存）")]
+    [Tooltip("画面の何倍の大きさで保存するか（1920×1080 の画面で 2 なら 3840×2160）")]
+    [Range(1, 8)] public int screenshotScale = 2;
+    [Tooltip("保存するときに、確認用の文字を消す")]
+    public bool screenshotHideDebug = true;
+    [Tooltip("波形とMIDIの線を描く細かさ（1 がふつう。4K で保存・展示するなら 2〜3。上げるほどメモリを使い、起動が少し遅くなる）")]
+    [Range(1, 4)] public int rowTextureScale = 1;
 
     [Header("デバッグ")]
     [Tooltip("再生を始めたときに、このページから始める（1から数える。0ならふつうに最初のページの待機から）")]
@@ -383,6 +544,8 @@ public class PoemPagePlayer : MonoBehaviour
     // UI
     Font font;
     Canvas uiCanvas;
+    RectTransform artboardRT;
+    float idleGain = 1f, melodyGain = -1f;
     RawImage lyricImg;
     Text lyricText, pageText, pendingText, debugText;
     RectTransform gridRoot;
@@ -391,6 +554,7 @@ public class PoemPagePlayer : MonoBehaviour
     readonly List<RawImage> waveImgs = new List<RawImage>();
     readonly List<Text> labels = new List<Text>();
     readonly List<Text> markers = new List<Text>();
+    readonly List<RawImage> cursorImgs = new List<RawImage>();
     readonly List<Image> highlights = new List<Image>();
     float[] rowY;
     float curRowH = MaxRowH;
@@ -447,7 +611,7 @@ public class PoemPagePlayer : MonoBehaviour
     // 巻き戻し・展示用
     bool rewinding;
     bool attractLoop = true;   // 待機中（最初のページだけを繰り返している状態）
-    float rewindTime, lastInputTime;
+    float rewindTime, lastInputTime, lastTouchTime;   // lastTouchTime：人が本当に触った時刻（音量を下げる判定に使う）
     bool[] initialMutes;
 
     // 右スティックでの段の選択
@@ -520,9 +684,11 @@ public class PoemPagePlayer : MonoBehaviour
 
         initialMutes = new bool[stems.Count];
         for (int s = 0; s < stems.Count; s++) initialMutes[s] = stems[s].mute;
-        lastInputTime = Time.unscaledTime;
+        lastInputTime = lastTouchTime = Time.unscaledTime;
 
         LogMidiTracks();
+        TexW = 1024 * Mathf.Clamp(rowTextureScale, 1, 4);
+        TexH = 128 * Mathf.Clamp(rowTextureScale, 1, 4);
         BuildAllTextures();
         BuildUI();
 
@@ -551,7 +717,7 @@ public class PoemPagePlayer : MonoBehaviour
         StartPageNow(p);
         attractLoop = debugLoopPage;
         debugHold = true;
-        lastInputTime = Time.unscaledTime;
+        lastInputTime = lastTouchTime = Time.unscaledTime;
         ShowPage(p);
     }
 
@@ -587,6 +753,77 @@ public class PoemPagePlayer : MonoBehaviour
     // =====================================================================
     // ページの自動作成・補正
     // =====================================================================
+
+    [ContextMenu("Chord Colors の範囲をセットにする")]
+    void MakeChordSetFromRange()
+    {
+        int a = Mathf.Max(0, chordSetFromElement), b = Mathf.Min(chordColors.Count - 1, chordSetToElement);
+        if (b < a) { Debug.LogWarning("Chord Colors の Element " + chordSetFromElement + "〜" + chordSetToElement + " が見つかりません"); return; }
+#if UNITY_EDITOR
+        UnityEditor.Undo.RecordObject(this, "和音のセットを作る");
+#endif
+        var picked = chordColors.GetRange(a, b - a + 1).FindAll(c => c != null);
+        picked.Sort((x, y) => ChordQ(x).CompareTo(ChordQ(y)));
+        int baseBar = Mathf.Max(1, picked[0].bar);
+        int lastBar = Mathf.Max(1, picked[picked.Count - 1].bar);
+        int len = Mathf.Max(1, Mathf.CeilToInt((lastBar - baseBar + 1) / 4f) * 4);   // 4小節単位に切り上げ
+        var set = new ChordSet { name = "基本の進行", lengthBars = len };
+        foreach (var c in picked)
+            set.chords.Add(new ChordColor { bar = c.bar - baseBar + 1, beat = c.beat, color = c.color, memo = c.memo });
+        set.places.Add(new ChordSetPlace { startBar = baseBar, totalBars = len, memo = "元の場所" });
+        chordColors.RemoveRange(a, b - a + 1);
+        chordSets.Add(set);
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+#endif
+        Debug.Log("和音のセットを作りました：" + picked.Count + "個の和音、" + len + "小節（" + baseBar + "小節目から）。Chord Sets の Places に、置きたい小節を足してください");
+    }
+
+    [ContextMenu("ページの小節番号をConsoleに出す")]
+    void LogPageBars()
+    {
+        var sb = new StringBuilder("ページの小節番号（ページ番号：開始〜終わりの小節　小節数　名前）\n");
+        for (int i = 0; i < pages.Count; i++)
+        {
+            var pg = pages[i];
+            sb.AppendLine("ページ" + (i + 1) + "：" + pg.startBar + "〜" + (pg.startBar + pg.lengthBars - 1) + "小節　" +
+                          pg.lengthBars + "小節　" + pg.title);
+        }
+        Debug.Log(sb.ToString());
+    }
+
+    [ContextMenu("ページの頭にセットを並べる（Places を作り直す）")]
+    void PlaceChordSetOnPages()
+    {
+        if (chordSets == null || chordSetForPages < 0 || chordSetForPages >= chordSets.Count)
+        { Debug.LogWarning("Chord Sets の Element " + chordSetForPages + " がありません。先にセットを作ってください"); return; }
+#if UNITY_EDITOR
+        UnityEditor.Undo.RecordObject(this, "ページの頭にセットを並べる");
+#endif
+        var set = chordSets[chordSetForPages];
+        set.places.Clear();
+        for (int i = 0; i < pages.Count; i++)
+        {
+            var pg = pages[i];
+            if (pg.lengthBars <= 0) continue;
+            set.places.Add(new ChordSetPlace { startBar = pg.startBar, totalBars = pg.lengthBars, memo = "ページ" + (i + 1) + "　" + pg.title });
+        }
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+#endif
+        Debug.Log("「" + set.name + "」を " + set.places.Count + " ページの頭に並べました。セットを使わないページは Places から消してください（Ctrl+Z で元に戻せます）");
+    }
+
+    [ContextMenu("和音の色の一覧をConsoleに出す")]
+    void LogChordTimeline()
+    {
+        var sb = new StringBuilder("和音の色の一覧（セットを並べたもの＋手で入れた例外）\n");
+        var manual = new HashSet<ChordColor>(chordColors);
+        foreach (var c in BuildChordTimeline())
+            sb.AppendLine(c.bar + "小節 " + c.beat.ToString("0.##") + "拍目　" + (manual.Contains(c) ? "［例外］" : "") +
+                          "#" + ColorUtility.ToHtmlStringRGB(c.color) + "　" + c.memo);
+        Debug.Log(sb.ToString());
+    }
 
     [ContextMenu("ページを8小節ごとに自動作成")]
     void GeneratePages()
@@ -1077,7 +1314,7 @@ public class PoemPagePlayer : MonoBehaviour
             a.timeSamples = Mathf.Clamp((int)(ws * clip.frequency), 0, clip.samples - 1);
             a.mute = stems[s].mute;
             a.pitch = 1f;
-            a.volume = 1f;
+            a.volume = StemGain(s);
             a.PlayScheduled(dspStart);
             a.SetScheduledEndTime(dspStart + (we - ws));
 
@@ -1103,6 +1340,333 @@ public class PoemPagePlayer : MonoBehaviour
         loggedFirstSchedule = true;
     }
 
+    // =====================================================================
+    // 音量：操作がないときに全体を下げる／メロディだけのときとほかも鳴っているときで、メロディの音量を変える
+    // =====================================================================
+
+    float StemGain(int s)
+    {
+        int ms = FindStem(melodyStemName);
+        if (s == ms) return melodyGain >= 0f ? melodyGain : melodyVolumeAlone;
+        return othersVolume;
+    }
+
+    void UpdateVolumes()
+    {
+        float dt = Time.unscaledDeltaTime;
+
+        // 操作がないときは、全体の音量をゆっくり下げる
+        bool idle = idleVolumeSec > 0f && Time.unscaledTime - lastTouchTime >= idleVolumeSec &&
+                    (!idleVolumeOnlyFirstPage || (currentPage == 0 && !cranking));
+        float target = idle ? idleVolume : 1f;
+        float sec = idle ? idleVolumeFadeSec : idleVolumeRecoverSec;
+        idleGain = Mathf.MoveTowards(idleGain, target, dt / Mathf.Max(0.05f, sec) * Mathf.Max(0.05f, 1f - idleVolume));
+        AudioListener.volume = masterVolume * idleGain;
+
+        // ほかのパートが（ミュートされずに）このページで鳴っているか
+        int ms = FindStem(melodyStemName);
+        bool others = false;
+        for (int s = 0; s < stems.Count; s++)
+            if (s != ms && stems[s].clip != null && !stems[s].mute && rowVisible[currentPage, s]) { others = true; break; }
+        float mt = others ? melodyVolumeWithOthers : melodyVolumeAlone;
+        melodyGain = melodyGain < 0f ? mt : Mathf.MoveTowards(melodyGain, mt, dt / Mathf.Max(0.05f, melodyVolumeFadeSec));
+
+        for (int s = 0; s < stems.Count; s++)
+        {
+            float g = StemGain(s);
+            if (!cranking) { srcs[s, 0].volume = g; srcs[s, 1].volume = g; }
+            tailSrcs[s, 0].volume = g;
+            tailSrcs[s, 1].volume = g;
+        }
+    }
+
+    // 画面の比率に合わせて、1920×1080 のアートボードを拡大・縮小する
+    void UpdateArtboard()
+    {
+        if (artboardRT == null || uiCanvas == null) return;
+        var size = ((RectTransform)uiCanvas.transform).rect.size;
+        float sx = size.x / 1920f, sy = size.y / 1080f;
+        if (sx <= 0f || sy <= 0f) return;
+        switch (screenFit)
+        {
+            case ScreenFit.全体を入れる: { float k = Mathf.Min(sx, sy); artboardRT.localScale = new Vector3(k, k, 1f); break; }
+            case ScreenFit.画面を埋める: { float k = Mathf.Max(sx, sy); artboardRT.localScale = new Vector3(k, k, 1f); break; }
+            default: artboardRT.localScale = new Vector3(sx, sy, 1f); break;
+        }
+    }
+
+    // =====================================================================
+    // キラキラ：パーカッションの音の立ち上がり（アタック）を先に調べておき、そこを通り過ぎたら光の粒を出す
+    // =====================================================================
+
+    class Sparkle { public RectTransform rt; public RawImage img; public Vector2 pos, vel; public float age, life, size, spin, rot; public bool alive; }
+    readonly List<Sparkle> sparkles = new List<Sparkle>();
+    RectTransform sparkleRoot;
+    Texture2D sparkleAutoTex;
+    AudioClip onsetClip;
+    readonly List<float> onsetTimes = new List<float>();
+    readonly List<float> onsetStrength = new List<float>();
+    float onsetSensUsed = -1f, onsetIntervalUsed = -1f;
+    double sparklePrevLocal = double.NaN;
+    Texture sparkleLoggedTex;
+    Material sparkleMat;
+    SparkleImageMode sparkleModeLogged = (SparkleImageMode)(-1);
+
+    Texture2D MakeStarTexture()
+    {
+        const int N = 64;
+        var t = new Texture2D(N, N, TextureFormat.RGBA32, false);
+        t.wrapMode = TextureWrapMode.Clamp;
+        var px = new Color32[N * N];
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                float u = (x + 0.5f) / N * 2f - 1f, v = (y + 0.5f) / N * 2f - 1f;
+                float cross = Mathf.Max(Mathf.Exp(-Mathf.Abs(v) * 22f) * Mathf.Clamp01(1f - Mathf.Abs(u)),
+                                        Mathf.Exp(-Mathf.Abs(u) * 22f) * Mathf.Clamp01(1f - Mathf.Abs(v)));
+                float glow = Mathf.Exp(-(u * u + v * v) * 14f);
+                float a = Mathf.Clamp01(cross * 1.2f + glow * 0.9f);
+                px[y * N + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+            }
+        t.SetPixels32(px);
+        t.Apply();
+        return t;
+    }
+
+    void BuildSparkles(Transform root)
+    {
+        var go = new GameObject("Sparkles", typeof(RectTransform));
+        sparkleRoot = (RectTransform)go.transform;
+        sparkleRoot.SetParent(root, false);
+        sparkleRoot.anchorMin = sparkleRoot.anchorMax = new Vector2(0f, 1f);
+        sparkleRoot.pivot = new Vector2(0f, 1f);
+        sparkleRoot.anchoredPosition = Vector2.zero;
+        sparkleRoot.sizeDelta = new Vector2(1920f, 1080f);
+        sparkleAutoTex = MakeStarTexture();
+        var spShader = Shader.Find("Hidden/SparkleParticle");
+        if (spShader != null) sparkleMat = new Material(spShader);
+        else Debug.LogWarning("SparkleParticle.shader が見つからないので、粒の画像は「透過PNGのまま」でしか出せません。Assets に入れてください。");
+        for (int i = 0; i < 160; i++)
+        {
+            var pgo = new GameObject("Sparkle", typeof(RectTransform));
+            var rt = (RectTransform)pgo.transform;
+            rt.SetParent(sparkleRoot, false);
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            var img = pgo.AddComponent<RawImage>();
+            img.raycastTarget = false;
+            img.enabled = false;
+            sparkles.Add(new Sparkle { rt = rt, img = img });
+        }
+    }
+
+    // 段の音を読んで、音の立ち上がりの時刻と強さの一覧を作る
+    void AnalyzeOnsets(AudioClip clip)
+    {
+        onsetTimes.Clear();
+        onsetStrength.Clear();
+        onsetClip = clip;
+        onsetSensUsed = sparkleSensitivity;
+        onsetIntervalUsed = sparkleMinInterval;
+        if (clip == null || clip.loadState != AudioDataLoadState.Loaded) { onsetClip = null; return; }
+
+        int ch = Mathf.Max(1, clip.channels);
+        int hop = Mathf.Max(64, clip.frequency / 200);   // 5ミリ秒ごと
+        int frames = clip.samples / hop;
+        if (frames < 4) return;
+        var env = new float[frames];
+        const int chunkFrames = 256;
+        var buf = new float[chunkFrames * hop * ch];
+        for (int f0 = 0; f0 < frames; f0 += chunkFrames)
+        {
+            int nf = Mathf.Min(chunkFrames, frames - f0);
+            if (nf * hop * ch != buf.Length) buf = new float[nf * hop * ch];
+            if (!clip.GetData(buf, f0 * hop)) { Debug.LogWarning("キラキラ：「" + clip.name + "」の音を読めませんでした。Load Type を Decompress On Load にしてください。"); onsetClip = null; return; }
+            for (int f = 0; f < nf; f++)
+            {
+                float sum = 0f;
+                int b = f * hop * ch;
+                for (int i = 0; i < hop * ch; i++) { float x = buf[b + i]; sum += x * x; }
+                env[f0 + f] = Mathf.Sqrt(sum / (hop * ch));
+            }
+        }
+
+        // 音量の増え方（立ち上がり）を見る。まわりの平均より目立って増えたところだけを拾う
+        var flux = new float[frames];
+        float maxFlux = 1e-6f;
+        for (int f = 1; f < frames; f++)
+        {
+            flux[f] = Mathf.Max(0f, env[f] - env[f - 1] * 1.05f);
+            maxFlux = Mathf.Max(maxFlux, flux[f]);
+        }
+        float hopSec = (float)hop / clip.frequency;
+        int win = Mathf.Max(1, Mathf.RoundToInt(0.25f / hopSec));
+        float absMin = maxFlux * Mathf.Lerp(0.35f, 0.02f, sparkleSensitivity);
+        float k = Mathf.Lerp(3.5f, 1.3f, sparkleSensitivity);
+        var prefix = new double[frames + 1];
+        for (int f = 0; f < frames; f++) prefix[f + 1] = prefix[f] + flux[f];
+        float lastT = -10f;
+        for (int f = 1; f < frames - 1; f++)
+        {
+            int lo = Mathf.Max(0, f - win / 2), hi = Mathf.Min(frames, f + win / 2 + 1);
+            float mean = (float)((prefix[hi] - prefix[lo]) / Mathf.Max(1, hi - lo));
+            float x = flux[f];
+            if (x < absMin || x < mean * k || x < flux[f - 1] || x < flux[f + 1]) continue;
+            float t = f * hopSec;
+            if (t - lastT < sparkleMinInterval) continue;
+            lastT = t;
+            onsetTimes.Add(t);
+            onsetStrength.Add(Mathf.Clamp01(x / maxFlux * 1.6f));
+        }
+        Debug.Log("キラキラ：「" + clip.name + "」で音の立ち上がりを " + onsetTimes.Count + " か所見つけました");
+    }
+
+    void SpawnSparkles(float strength)
+    {
+        int ps = FindStem(sparkleStemName);
+        int n = Mathf.Max(1, Mathf.RoundToInt(sparkleCount * Mathf.Lerp(0.25f, 1f, strength)));
+        var tex = sparkleTexture != null ? sparkleTexture : sparkleAutoTex;
+        // 画像のどこを粒にするか
+        int mode = 0;
+        if (sparkleTexture != null)
+        {
+            bool hasAlpha = UnityEngine.Experimental.Rendering.GraphicsFormatUtility.HasAlphaChannel(sparkleTexture.graphicsFormat);
+            switch (sparkleImageMode)
+            {
+                case SparkleImageMode.自動: mode = hasAlpha ? 0 : 1; break;
+                case SparkleImageMode.透過PNGのまま: mode = 0; break;
+                case SparkleImageMode.黒いところを粒にする: mode = 1; break;
+                default: mode = 2; break;
+            }
+            if (tex != sparkleLoggedTex || sparkleImageMode != sparkleModeLogged)
+            {
+                sparkleModeLogged = sparkleImageMode;
+                Debug.Log("キラキラ：粒の画像に透明な部分が" + (hasAlpha ? "あります" : "ありません（インポート設定の Alpha Source が None か、背景が塗りつぶされています）") +
+                          "。" + (mode == 0 ? "透過PNGのまま" : mode == 1 ? "黒いところを粒に" : "白いところを粒に") + "して出します");
+            }
+        }
+        if (sparkleMat != null) sparkleMat.SetFloat("_Mode", mode);
+
+        if (tex != sparkleLoggedTex)
+        {
+            sparkleLoggedTex = tex;
+            if (sparkleTexture == null) Debug.Log("キラキラ：Sparkle Texture が空なので、自動で作った星の形を使います");
+            else
+            {
+                Debug.Log("キラキラ：粒の画像「" + tex.name + "」(" + tex.width + "×" + tex.height + ") を使います");
+                if (IsFullArtboard(sparkleTexture))
+                    Debug.LogWarning("キラキラ：粒の画像がアートボード全体の大きさです。粒1つ分だけを切り抜いて書き出してください（今のままだと、粒がとても小さくなって見えません）");
+            }
+        }
+        for (int i = 0; i < n; i++)
+        {
+            var sp = sparkles.Find(x => !x.alive);
+            if (sp == null) return;
+            Vector2 pos;
+            if (sparkleSpawn == SparkleSpawn.段の上 && ps >= 0 && rowY != null && rowY[ps] >= 0f && playhead != null)
+            {
+                float px = playhead.rectTransform.anchoredPosition.x;
+                pos = new Vector2(px + UnityEngine.Random.Range(-60f, 60f), rowY[ps] + curRowH * 0.5f + UnityEngine.Random.Range(-curRowH, curRowH) * 0.6f);
+            }
+            else
+                pos = new Vector2(UnityEngine.Random.Range(sparkleArea.xMin, sparkleArea.xMax), UnityEngine.Random.Range(sparkleArea.yMin, sparkleArea.yMax));
+            sp.pos = pos;
+            float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            sp.vel = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang) * 0.6f - 0.6f) * sparkleDrift * UnityEngine.Random.Range(0.4f, 1.2f);
+            sp.age = 0f;
+            sp.life = UnityEngine.Random.Range(sparkleLife.x, Mathf.Max(sparkleLife.x, sparkleLife.y));
+            sp.size = UnityEngine.Random.Range(sparkleSize.x, Mathf.Max(sparkleSize.x, sparkleSize.y)) * Mathf.Lerp(0.7f, 1.15f, strength);
+            sp.rot = UnityEngine.Random.Range(0f, 90f);
+            sp.spin = UnityEngine.Random.Range(-60f, 60f);
+            sp.alive = true;
+            Color.RGBToHSV(sparkleColor, out float h, out float sat, out float val);
+            h = Mathf.Repeat(h + UnityEngine.Random.Range(-0.06f, 0.06f) * sparkleColorJitter, 1f);
+            sat = Mathf.Clamp01(sat * (1f - UnityEngine.Random.Range(0f, 0.6f) * sparkleColorJitter));
+            var c = Color.HSVToRGB(h, sat, val);
+            c.a = sparkleColor.a;
+            sp.img.color = c;
+            sp.img.texture = tex;
+            sp.img.material = sparkleMat != null && sparkleTexture != null ? sparkleMat : null;
+            sp.img.enabled = true;
+        }
+    }
+
+    void UpdateSparkles(double now)
+    {
+        float dt = Time.unscaledDeltaTime;
+        if (sparkleRoot == null) return;
+
+        // 粒を動かす：ぱっと光って、ちらちらしながら消える
+        foreach (var sp in sparkles)
+        {
+            if (!sp.alive) continue;
+            sp.age += dt;
+            if (sp.age >= sp.life) { sp.alive = false; sp.img.enabled = false; continue; }
+            float u = sp.age / sp.life;
+            sp.pos += sp.vel * dt;
+            sp.vel *= Mathf.Exp(-dt * 1.5f);
+            sp.rot += sp.spin * dt;
+            float pop = u < 0.12f ? Mathf.SmoothStep(0f, 1f, u / 0.12f) * 1.25f : Mathf.Lerp(1.25f, 0.4f, (u - 0.12f) / 0.88f);
+            float twinkle = 0.75f + 0.25f * Mathf.Sin((sp.age * 22f) + sp.rot);
+            float alpha = (1f - Mathf.SmoothStep(0.5f, 1f, u)) * twinkle;
+            sp.rt.anchoredPosition = new Vector2(sp.pos.x, -sp.pos.y);
+            // 画像の縦横比を保つ（長いほうが size になる）
+            float asp = sp.img.texture != null && sp.img.texture.height > 0 ? (float)sp.img.texture.width / sp.img.texture.height : 1f;
+            sp.rt.sizeDelta = (asp >= 1f ? new Vector2(1f, 1f / asp) : new Vector2(asp, 1f)) * sp.size * pop;
+            sp.rt.localRotation = Quaternion.Euler(0f, 0f, sp.rot);
+            var c = sp.img.color;
+            c.a = sparkleColor.a * alpha;
+            sp.img.color = c;
+        }
+
+        int s = FindStem(sparkleStemName);
+        if (!sparkleEnabled || s < 0 || stems[s].clip == null || stems[s].mute || (rewinding && !sparkleWhileRewind))
+        { sparklePrevLocal = double.NaN; return; }
+        var clip = stems[s].clip;
+        if (onsetClip != clip || !Mathf.Approximately(onsetSensUsed, sparkleSensitivity) || !Mathf.Approximately(onsetIntervalUsed, sparkleMinInterval))
+        {
+            if (clip.loadState != AudioDataLoadState.Loaded) return;
+            AnalyzeOnsets(clip);
+        }
+        if (onsetTimes.Count == 0) return;
+
+        // このページで、その段が鳴っている範囲にいるときだけ
+        double q = CurrentQ(now);
+        GetWindowQ(pages[currentPage], s, out double q0, out double q1);
+        if (q < q0 || q >= q1) { sparklePrevLocal = double.NaN; return; }
+
+        double local = QToSongSec(q) - ClipOffset(s) - sparkleOffsetSec;
+        double prev = sparklePrevLocal;
+        sparklePrevLocal = local;
+        if (double.IsNaN(prev) || local <= prev || local - prev > 0.5) return;   // ループで戻った・逆回し・飛んだときは出さない
+
+        // 前のフレームから今までに通り過ぎた立ち上がりで、粒を出す
+        int i0 = onsetTimes.BinarySearch((float)prev);
+        if (i0 < 0) i0 = ~i0;
+        for (int i = i0; i < onsetTimes.Count && onsetTimes[i] <= local; i++)
+            if (onsetTimes[i] > prev) SpawnSparkles(onsetStrength[i]);
+    }
+
+    // 画面を高画質で保存する。UI も含めて、画面の screenshotScale 倍の大きさで描き直して保存する
+    IEnumerator SaveScreenshot()
+    {
+        bool oldDebug = showAudioDebug, oldPanel = showDebugPanel;
+        if (screenshotHideDebug) { showAudioDebug = false; showDebugPanel = false; }
+        yield return null;   // 確認用の文字が消えたフレームを待つ
+
+        string dir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Screenshots"));
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, "Poem_p" + (shownPage + 1).ToString("00") + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".png");
+        int k = Mathf.Clamp(screenshotScale, 1, 8);
+        ScreenCapture.CaptureScreenshot(file, k);
+        yield return new WaitForEndOfFrame();
+        yield return null;
+
+        showAudioDebug = oldDebug;
+        showDebugPanel = oldPanel;
+        Debug.Log("画面を保存しました（" + Screen.width * k + "×" + Screen.height * k + "）：" + file);
+    }
+
     void Update()
     {
         if (!ready) return;
@@ -1119,6 +1683,8 @@ public class PoemPagePlayer : MonoBehaviour
             tailSrcs[s, 0].mute = stems[s].mute;
             tailSrcs[s, 1].mute = stems[s].mute;
         }
+        UpdateVolumes();
+        UpdateArtboard();
 
         double now = AudioSettings.dspTime;
 
@@ -1145,6 +1711,7 @@ public class PoemPagePlayer : MonoBehaviour
             else ShowPage(currentPage);
         }
         UpdateVisuals(now);
+        UpdateSparkles(now);
         if (editMode) UpdateEditOverlay();
     }
 
@@ -1219,6 +1786,8 @@ public class PoemPagePlayer : MonoBehaviour
         new[] { "ハーモニー", "harmony", "harmonies" },
         new[] { "メロディ", "メロディー", "melody", "piano" },
         new[] { "ボーカル", "vocal", "vocals", "vo" },
+        new[] { "パーカッション", "perc", "percussion", "drums", "ドラム" },
+        new[] { "上物", "uwamono", "top line", "topline", "top" },
     };
 
     int FindStem(string name)
@@ -1259,6 +1828,7 @@ public class PoemPagePlayer : MonoBehaviour
     }
 
     Vector2 stickTopBase;
+    float stickLastTouch = -100f, stickDemoWeight, stickDemoAngle = Mathf.PI * 0.5f;
     bool stickPlaced, needlePlaced;
 
     void BuildUIParts(Transform root)
@@ -1329,6 +1899,89 @@ public class PoemPagePlayer : MonoBehaviour
         return tex;
     }
 
+    // 今の再生位置（拍）
+    double CurrentQ(double now)
+    {
+        if (cranking) return crankQ;
+        var pg = pages[currentPage];
+        return SongSecToQ(PageStartSec(pg) + (now - (nextIterStart - PageLen(currentPage))));
+    }
+
+    double ChordQ(ChordColor c) => (Mathf.Max(1, c.bar) - 1) * (double)Bpb + (c.beat - 1f);
+
+    // 今の位置の和音の色。和音の色の一覧がなければ、ページの色か、ふつうの色
+    // セットを並べた和音と、手で入れた和音（例外）を合わせた一覧
+    readonly List<ChordColor> chordTimeline = new List<ChordColor>();
+    int chordTimelineFrame = -1;
+
+    List<ChordColor> BuildChordTimeline()
+    {
+        var list = new List<ChordColor>();
+        var manualBars = new HashSet<int>();
+        if (chordColors != null)
+            foreach (var c in chordColors)
+                if (c != null) { list.Add(c); manualBars.Add(Mathf.Max(1, c.bar)); }
+
+        if (chordSets != null)
+            foreach (var set in chordSets)
+            {
+                if (set == null || set.chords == null || set.places == null) continue;
+                int len = Mathf.Max(1, set.lengthBars);
+                foreach (var pl in set.places)
+                {
+                    if (pl == null) continue;
+                    int start = Mathf.Max(1, pl.startBar);
+                    int total = pl.totalBars > 0 ? pl.totalBars : len;
+                    int end = start + total;   // この小節の手前まで
+                    for (int b = start; b < end; b += len)
+                        foreach (var c in set.chords)
+                        {
+                            if (c == null) continue;
+                            int rel = Mathf.Max(1, c.bar);
+                            if (rel > len) continue;
+                            int bar = b + rel - 1;
+                            if (bar >= end || manualBars.Contains(bar)) continue;   // 手で入れた和音がある小節は、そちらを優先
+                            list.Add(new ChordColor { bar = bar, beat = c.beat, color = c.color, memo = c.memo });
+                        }
+                }
+            }
+        list.Sort((x, y) => ChordQ(x).CompareTo(ChordQ(y)));
+        return list;
+    }
+
+    Color HarmonyColorAt(double q, Color fallback, out bool fromChord)
+    {
+        fromChord = false;
+        if (chordTimelineFrame != Time.frameCount)
+        {
+            chordTimelineFrame = Time.frameCount;
+            chordTimeline.Clear();
+            chordTimeline.AddRange(BuildChordTimeline());
+        }
+        ChordColor best = null;
+        double bestQ = double.MinValue;
+        foreach (var c in chordTimeline)
+        {
+            double cq = ChordQ(c);
+            if (cq <= q + 1e-6 && cq > bestQ) { bestQ = cq; best = c; }
+        }
+        if (best != null) { fromChord = true; return new Color(best.color.r, best.color.g, best.color.b, 1f); }
+        var pc = pages[shownPage].washColor;
+        return pc.a > 0f ? pc : fallback;
+    }
+
+    // K キー：今の位置（拍にそろえる）に、和音の色の切り替えを足す
+    void AddChordMarkerHere()
+    {
+        double q = Math.Round(CurrentQ(AudioSettings.dspTime));
+        int bar = (int)Math.Floor(q / Bpb + 1e-6) + 1;
+        float beat = (float)(q - (bar - 1) * (double)Bpb) + 1f;
+        var col = HarmonyColorAt(q, paintColor, out _);
+        chordColors.Add(new ChordColor { bar = bar, beat = beat, color = col });
+        chordColors.Sort((a, b) => ChordQ(a).CompareTo(ChordQ(b)));
+        Debug.Log("和音の色の切り替えを足しました：" + bar + "小節" + beat.ToString("0.##") + "拍目（色はインスペクターの Chord Colors で変えてください）");
+    }
+
     // 今の再生の速さ（元のテンポの何倍か。向きは無視）
     float CurrentSpeedRatio()
     {
@@ -1360,6 +2013,17 @@ public class PoemPagePlayer : MonoBehaviour
         {
             var gp = Gamepad.current;
             Vector2 v = gp != null ? gp.leftStick.ReadValue() : Vector2.zero;
+            if (v.magnitude > 0.15f) stickLastTouch = Time.unscaledTime;
+
+            // 待機中で、しばらくスティックが触られていなければ、自動でゆっくり回す
+            bool demo = stickDemo && attractLoop && !cranking && !rewinding && Time.unscaledTime - stickLastTouch >= stickDemoResumeSec;
+            stickDemoWeight = Mathf.MoveTowards(stickDemoWeight, demo ? 1f : 0f, dt / (demo ? 0.8f : 0.15f));
+            if (stickDemoWeight > 0f)
+            {
+                stickDemoAngle += (stickDemoClockwise ? -1f : 1f) * Mathf.PI * 2f * dt / Mathf.Max(0.1f, stickDemoTurnSec);
+                var auto = new Vector2(Mathf.Cos(stickDemoAngle), Mathf.Sin(stickDemoAngle)) * stickDemoAmount;
+                v = Vector2.Lerp(v, auto, stickDemoWeight);
+            }
             stickPos = Vector2.Lerp(stickPos, v * stickTravel, 1f - Mathf.Exp(-stickFollow * dt));
             stickTopRT.anchoredPosition = stickTopBase + stickPos;
         }
@@ -1388,9 +2052,9 @@ public class PoemPagePlayer : MonoBehaviour
             int hs = FindStem(washStemName);
             bool on = hs >= 0 && !stems[hs].mute && rowVisible[shownPage, hs];
             paintAmount = Mathf.MoveTowards(paintAmount, on ? 1f : 0f, dt / Mathf.Max(0.05f, paintFadeSec));
-            var pc = pages[shownPage].washColor;
-            var target = pc.a > 0f ? pc : paintColor;
-            paintCur = Color.Lerp(paintCur, target, 1f - Mathf.Exp(-dt * 1.5f));
+            var target = HarmonyColorAt(CurrentQ(now), paintColor, out bool fromChord);
+            float rate = fromChord ? 3f / Mathf.Max(0.05f, chordColorChangeSec) : 1.5f;
+            paintCur = Color.Lerp(paintCur, target, 1f - Mathf.Exp(-dt * rate));
             float eased = paintAmount * paintAmount * (3f - 2f * paintAmount);
             paintMat.SetFloat("_Amount", eased);
             paintMat.SetColor("_Color", paintCur);
@@ -1467,9 +2131,9 @@ public class PoemPagePlayer : MonoBehaviour
         }
         else washAlpha = Mathf.MoveTowards(washAlpha, 0f, dt / Mathf.Max(0.05f, washOutSec));
 
-        var pc = pages[shownPage].washColor;
-        var target = pc.a > 0f ? pc : washColor;
-        washCur = Color.Lerp(washCur, target, 1f - Mathf.Exp(-dt * 3f / Mathf.Max(0.1f, washColorChangeSec)));
+        var target = HarmonyColorAt(CurrentQ(AudioSettings.dspTime), washColor, out bool fromChord);
+        float wrate = 3f / Mathf.Max(0.05f, fromChord ? chordColorChangeSec : washColorChangeSec);
+        washCur = Color.Lerp(washCur, target, 1f - Mathf.Exp(-dt * wrate));
 
         float spreadEased = 1f - (1f - washSpread) * (1f - washSpread);   // はじめ速く、だんだんゆっくり広がる
         float alphaEased = washAlpha * washAlpha * (3f - 2f * washAlpha);
@@ -1478,7 +2142,7 @@ public class PoemPagePlayer : MonoBehaviour
         washMat.SetFloat("_Strength", washStrength);
         washMat.SetFloat("_Edge", washEdge);
         washMat.SetColor("_Color", washCur);
-        washMat.SetFloat("_Aspect", (float)Screen.width / Mathf.Max(1, Screen.height));
+        washMat.SetFloat("_Aspect", 1920f / 1080f);
         washImg.enabled = alphaEased > 0.001f;
     }
 
@@ -1571,7 +2235,7 @@ public class PoemPagePlayer : MonoBehaviour
         if (Mathf.Abs(forward) > 0.0001f)
         {
             idleTime = 0f;
-            lastInputTime = tNow;
+            lastInputTime = lastTouchTime = tNow;
             if (rewinding) { rewinding = false; passTimes.Clear(); }   // 巻き戻し中にまた回しはじめたら、そこから手回し
         }
         else idleTime += dt;
@@ -1872,7 +2536,7 @@ public class PoemPagePlayer : MonoBehaviour
             GetWindowQ(pg, s, out double q0, out double q1);
             float local = (float)t - ClipOffset(s);
             bool valid = crankQ >= q0 && crankQ < q1 && local >= 0f && local < clip.length - 0.02f;
-            a.volume = valid ? (rewinding ? rewindVolume : 1f) : 0f;
+            a.volume = valid ? (rewinding ? rewindVolume : 1f) * StemGain(s) : 0f;
             if (!valid) { a.pitch = 0f; continue; }
             if (!a.isPlaying) a.Play();
             if (Mathf.Abs(a.time - local) > 0.06f)
@@ -2036,10 +2700,12 @@ public class PoemPagePlayer : MonoBehaviour
 
         bool rsMoved = gp != null && gp.rightStick.ReadValue().magnitude > 0.5f;
         if (next || prev || up || down || toggle || edit || rsMoved || (kb != null && kb.anyKey.wasPressedThisFrame))
-            lastInputTime = Time.unscaledTime;
+            lastInputTime = lastTouchTime = Time.unscaledTime;
 
         if (kb != null && kb.f1Key.wasPressedThisFrame) showDebugPanel = !showDebugPanel;
         if (kb != null && kb.f2Key.wasPressedThisFrame) showAudioDebug = !showAudioDebug;
+        if (kb != null && kb.pKey.wasPressedThisFrame && !editMode) StartCoroutine(SaveScreenshot());
+        if (kb != null && kb.kKey.wasPressedThisFrame) AddChordMarkerHere();
         if (edit) SetEditMode(!editMode);
         // ページボタンは、押した直後の0.35秒は受け付けない（スティックを回している間に、1回の押しが2回に数えられることがあるため）
         if ((next || prev) && Time.unscaledTime - lastPageButtonTime < 0.35f) { next = false; prev = false; }
@@ -2119,9 +2785,9 @@ public class PoemPagePlayer : MonoBehaviour
         if (m == null || uiCanvas == null) return;
         int p = shownPage;
         var pg = pages[p];
-        float sf = Mathf.Max(0.0001f, uiCanvas.scaleFactor);
         Vector2 mp = m.position.ReadValue();
-        float cx = mp.x / sf, cy = (Screen.height - mp.y) / sf;
+        if (artboardRT == null || !RectTransformUtility.ScreenPointToLocalPointInRectangle(artboardRT, mp, null, out Vector2 lp)) return;
+        float cx = lp.x + 960f, cy = 540f - lp.y;
 
         if (m.leftButton.wasPressedThisFrame)
         {
@@ -2710,7 +3376,27 @@ public class PoemPagePlayer : MonoBehaviour
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
         scaler.matchWidthOrHeight = 0.5f;
-        var root = cgo.transform;
+
+        // 画面全体（16:9 でない画面で余るところ）
+        var outside = Place("Outside", cgo.transform, 0f, 0f, 0f, 0f);
+        outside.anchorMin = Vector2.zero;
+        outside.anchorMax = Vector2.one;
+        outside.offsetMin = outside.offsetMax = Vector2.zero;
+        var outImg = outside.gameObject.AddComponent<Image>();
+        outImg.color = outsideColor;
+        outImg.raycastTarget = false;
+
+        // すべての絵や文字は、1920×1080 のアートボードの上に並べて、画面の比率に合わせてまとめて拡大・縮小する
+        var ab = new GameObject("Artboard", typeof(RectTransform));
+        artboardRT = (RectTransform)ab.transform;
+        artboardRT.SetParent(cgo.transform, false);
+        artboardRT.anchorMin = artboardRT.anchorMax = new Vector2(0.5f, 0.5f);
+        artboardRT.pivot = new Vector2(0.5f, 0.5f);
+        artboardRT.sizeDelta = new Vector2(1920f, 1080f);
+        artboardRT.anchoredPosition = Vector2.zero;
+        ab.AddComponent<RectMask2D>();
+        var root = ab.transform;
+        UpdateArtboard();
 
         var bg = Place("Paper", root, 0f, 0f, 0f, 0f);
         bg.anchorMin = Vector2.zero;
@@ -2760,9 +3446,13 @@ public class PoemPagePlayer : MonoBehaviour
             highlights.Add(MakeImage(highlightRoot, "Highlight" + s, 0f, 0f, 10f, 10f, Color.clear));
             var row = Place("Row" + s, root, 0f, 0f, 1920f, MaxRowH);
             rowRoots.Add(row);
-            markers.Add(MakeText(row, "Marker", 60f, 0f, 40f, MaxRowH, 26, TextAnchor.MiddleLeft));
+            markers.Add(MakeText(row, "Marker", cursorX, 0f, 40f, MaxRowH, 26, TextAnchor.MiddleLeft));
             markers[s].text = "▶";
-            labels.Add(MakeText(row, "Label", 100f, 0f, RowsX - 110f, MaxRowH, 26, TextAnchor.MiddleLeft));
+            var ci = Place("CursorImage", row, cursorX, 0f, 32f, 32f).gameObject.AddComponent<RawImage>();
+            ci.raycastTarget = false;
+            ci.enabled = false;
+            cursorImgs.Add(ci);
+            labels.Add(MakeText(row, "Label", labelX, 0f, RowsX - labelX - 10f, MaxRowH, 26, TextAnchor.MiddleLeft));
             labels[s].text = stems[s].name;
             var w = Place("Wave", row, RowsX, 0f, RowsW, MaxRowH).gameObject.AddComponent<RawImage>();
             w.raycastTarget = false;
@@ -2788,6 +3478,7 @@ public class PoemPagePlayer : MonoBehaviour
         editHelpText.color = editColor;
         editRoot.gameObject.SetActive(false);
 
+        BuildSparkles(root);
         playhead = MakeImage(root, "Playhead", RowsX, RowsTop - 6f, 2f, 10f, playheadColor);
 
         pageText = MakeText(root, "PageInfo", 40f, 20f, 900f, 36f, 24, TextAnchor.UpperLeft);
@@ -2859,8 +3550,8 @@ public class PoemPagePlayer : MonoBehaviour
             float y = RowsTop + i * (rowH + RowGap);
             rowY[s] = y;
             SetRect(rowRoots[s], 0f, y, 1920f, rowH);
-            SetRect(markers[s].rectTransform, 60f, 0f, 40f, rowH);
-            SetRect(labels[s].rectTransform, 100f, 0f, RowsX - 110f, rowH);
+            SetRect(markers[s].rectTransform, cursorX, 0f, 40f, rowH);
+            SetRect(labels[s].rectTransform, labelX, 0f, Mathf.Max(20f, RowsX - labelX - 10f), rowH);
             SetRect(waveImgs[s].rectTransform, RowsX, 0f, RowsW, rowH);
             markers[s].fontSize = fontSize;
             labels[s].fontSize = fontSize;
@@ -2913,9 +3604,35 @@ public class PoemPagePlayer : MonoBehaviour
             if (!rowVisible[shownPage, s]) continue;
             var c = stems[s].mute ? mutedColor : inkColor;
             waveImgs[s].color = c;
-            labels[s].color = c;
+            labels[s].color = stems[s].mute ? mutedLabelColor : inkColor;
+            bool active = !stems[s].mute;
+            bool useBoldFont = active && activeLabelFont != null;
+            labels[s].font = useBoldFont ? activeLabelFont : font;
+            labels[s].fontStyle = (active ? activeLabelBold && !useBoldFont : mutedLabelBold) ? FontStyle.Bold : FontStyle.Normal;
             bool sel = s == selectedStem;
-            markers[s].color = sel ? inkColor : Color.clear;
+            bool useImg = cursorImage != null;
+            markers[s].color = sel && !useImg ? inkColor : Color.clear;
+
+            // 名前とカーソルの位置は、インスペクターで変えたらすぐ反映する
+            float rh = rowRoots[s].sizeDelta.y;
+            SetRect(markers[s].rectTransform, cursorX, 0f, 40f, rh);
+            SetRect(labels[s].rectTransform, labelX, 0f, Mathf.Max(20f, RowsX - labelX - 10f), rh);
+            var ci = cursorImgs[s];
+            ci.enabled = sel && useImg;
+            if (ci.enabled)
+            {
+                ci.texture = cursorImage;
+                ci.color = cursorTint;
+                float asp = cursorImage.height > 0 ? (float)cursorImage.width / cursorImage.height : 1f;
+                if (!(asp > 0.01f && asp < 100f)) asp = 1f;
+                Vector2 size = new Vector2(Mathf.Max(0f, cursorSize.x), Mathf.Max(0f, cursorSize.y));
+                if (size.x <= 0.5f && size.y <= 0.5f) { size.y = rh * 0.45f * Mathf.Max(0.05f, cursorScale); size.x = size.y * asp; }
+                else if (size.x <= 0.5f) size.x = size.y * asp;
+                else if (size.y <= 0.5f) size.y = size.x / asp;
+                ci.rectTransform.SetAsLastSibling();   // 名前の文字より手前に出す
+                float bob = cursorBob * Mathf.Sin(Time.unscaledTime * 3f);
+                SetRect(ci.rectTransform, cursorX + cursorOffset.x + bob, (rh - size.y) * 0.5f + cursorOffset.y, size.x, size.y);
+            }
             highlights[s].color = sel ? new Color(inkColor.r, inkColor.g, inkColor.b, 0.05f) : Color.clear;
         }
 
